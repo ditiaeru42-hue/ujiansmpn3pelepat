@@ -62,6 +62,8 @@ const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAK4AAACuCAYAAACvDDbu
 const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY)
 const SCHOOL = 'SMP Negeri 3 Pelepat', APP = 'Sistem Ujian Online'
 const $ = (s) => document.querySelector(s)
+// Nama -> username: huruf kecil, tanpa aksen/spasi/tanda baca ("Budi Santoso" -> budi.santoso)
+const uname = (t) => String(t).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '')
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const fmt = (d) => d ? new Date(d).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-'
 const ERR = {
@@ -79,7 +81,7 @@ let U = null // {id, username, role, name, studentId, classId, teacherId}
 function loginView(msg = '') {
   $('#app').innerHTML = `<div class="login"><img class="logo" style="height:90px" src="${LOGO}" alt="Logo ${SCHOOL}">
   <h1 style="margin:10px 0 0;color:var(--b7)">${APP}</h1><p style="margin-top:0;color:var(--m)">${SCHOOL}</p>
-  <form class="card" id="lf"><label for="u">Username / NIS</label><input id="u" autocomplete="username" required>
+  <form class="card" id="lf"><label for="u">Nama lengkap</label><input id="u" autocomplete="username" placeholder="mis. Budi Santoso" required>
   <label for="p">Password</label><div style="display:flex;gap:8px"><input id="p" type="password" autocomplete="current-password" required><button type="button" id="sh" aria-label="Tampilkan password">Lihat</button></div>
   <button class="pri" style="width:100%;margin-top:16px" id="lb">Login</button><div class="err" id="le" role="alert">${esc(msg)}</div></form>
   <p style="color:var(--m);font-size:14px">Gunakan akun yang diberikan sekolah. Hubungi admin jika lupa password.</p></div>
@@ -87,7 +89,7 @@ function loginView(msg = '') {
   $('#sh').onclick = () => { const p = $('#p'); p.type = p.type === 'password' ? 'text' : 'password' }
   $('#lf').onsubmit = async (e) => {
     e.preventDefault(); const b = $('#lb'); b.disabled = true; b.textContent = 'Memproses...'
-    const { error } = await sb.auth.signInWithPassword({ email: `${$('#u').value.trim().toLowerCase()}@ujian.smpn3pelepat.sch`, password: $('#p').value })
+    const { error } = await sb.auth.signInWithPassword({ email: `${uname($('#u').value)}@ujian.smpn3pelepat.sch`, password: $('#p').value })
     if (error) { b.disabled = false; b.textContent = 'Login'; $('#le').textContent = 'Username atau password salah.'; return }
     boot()
   }
