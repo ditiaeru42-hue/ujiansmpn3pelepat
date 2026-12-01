@@ -148,7 +148,7 @@ async function runExam(exam) {
   const { data: s, error } = await sb.rpc('start_exam', { p_exam_id: exam.id })
   if (error) return toast(errMsg(error))
   const r = s[0], token = r.session_token, off = new Date(r.server_now) - Date.now(), dl = new Date(r.deadline_at)
-  const [{ data: qs, error: e2 }, { data: old }] = await Promise.all([sb.rpc('get_exam_questions', { p_exam_id: exam.id, p_token: token }), sb.from('answers').select('question_id,answer,flagged').eq('exam_id', exam.id)])
+  const [{ data: qs, error: e2 }, { data: old }, { data: pinfo }] = await Promise.all([sb.rpc('get_exam_questions', { p_exam_id: exam.id, p_token: token }), sb.from('answers').select('question_id,answer,flagged').eq('exam_id', exam.id), sb.from('exam_participants').select('tab_switches').eq('exam_id', exam.id).maybeSingle()])
   if (e2) return toast(errMsg(e2))
   const A = {}; (old || []).forEach((a) => (A[a.question_id] = { v: a.answer || '', f: a.flagged }))
   const QK = 'pending_' + exam.id + '_' + U.id; let pend = {}
@@ -167,8 +167,32 @@ async function runExam(exam) {
   }
   const save = (qid, a) => { A[qid] = a; pend[qid] = a; localStorage.setItem(QK, JSON.stringify(pend)); stat('Menyimpan...'); flush() }
   addEventListener('online', flush)
-  const vis = () => { if (document.hidden && !over) sb.rpc('report_suspicious', { p_exam_id: exam.id, p_kind: 'tab_switch', p_token: token }) }
+  const MAXV = 3
+  let viol = pinfo?.tab_switches || 0, forced = false, pendingWarn = false, unsent = 0
+  async function sendViol() {
+    while (unsent > 0 && !over) {
+      const { data, error } = await sb.rpc('report_suspicious', { p_exam_id: exam.id, p_kind: 'tab_switch', p_token: token })
+      if (error) return // gagal (mis. offline): dicoba lagi nanti
+      unsent--; const d = data && data[0]
+      if (d) { viol = d.violations; forced = d.submitted }
+      pendingWarn = true
+    }
+  }
+  const notify = () => {
+    if (over || document.hidden || !pendingWarn) return
+    pendingWarn = false
+    if (forced) { toast(`Pelanggaran ke-${MAXV}: ujian dikumpulkan otomatis.`); finish(); return }
+    alert(`PERINGATAN\n\nAnda meninggalkan halaman ujian.\nPelanggaran ke-${viol} dari ${MAXV}.\nPada pelanggaran ke-${MAXV} ujian dikumpulkan otomatis.`)
+    draw()
+  }
+  const vis = async () => {
+    if (over) return
+    if (document.hidden) { await flush(); unsent++; await sendViol() }
+    else if (unsent > 0) await sendViol()
+    notify()
+  }
   document.addEventListener('visibilitychange', vis)
+  addEventListener('online', sendViol)
   const answered = (q) => { const a = A[q.question_id]; return a && a.v && String(a.v).trim() !== '' }
 
   function draw() {
@@ -180,7 +204,7 @@ async function runExam(exam) {
     else if (q.type === 'isian') inp = `<input id="tx" value="${esc(a.v)}" aria-label="Jawaban" autocomplete="off">`
     else inp = `<textarea id="tx" rows="8" aria-label="Jawaban essay">${esc(a.v)}</textarea>`
     $('#app').innerHTML = `<header class="top"><img class="logo" src="${LOGO}" alt="Logo ${SCHOOL}"><div class="grow"><b>${esc(exam.title)}</b>${esc(exam.subjects?.name)} · ${esc(U.name)} · ${esc(U.className || '')}</div><div class="timer" id="tm" aria-live="off">--:--</div></header>
-    <main><div class="exam"><div class="card"><p><b>Soal ${i + 1} dari ${qs.length}</b> <span id="sv" class="badge ok">Jawaban tersimpan</span></p>
+    <main><div class="exam"><div class="card"><p><b>Soal ${i + 1} dari ${qs.length}</b> <span id="sv" class="badge ok">Jawaban tersimpan</span></p>${viol ? `<p class="err" role="alert">Pelanggaran: ${viol} dari ${MAXV}. Pada pelanggaran ke-${MAXV} ujian dikumpulkan otomatis.</p>` : ''}
     <p style="font-size:18px;white-space:pre-wrap">${esc(q.question)}</p>${q.image_url ? `<img src="${esc(q.image_url)}" alt="Gambar soal" style="max-width:100%">` : ''}${inp}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button id="pv" ${i ? '' : 'disabled'}>Sebelumnya</button><button id="fl" class="${a.f ? 'gold' : ''}">${a.f ? 'Hapus tanda' : 'Tandai soal'}</button><button id="nx" class="pri" ${i < qs.length - 1 ? '' : 'disabled'}>Berikutnya</button><button id="fin" class="danger" style="margin-left:auto">SELESAI UJIAN</button></div></div>
     <aside class="card"><b>Navigasi soal</b><div class="nums" style="margin-top:8px">${qs.map((x, n) => `<button data-n="${n}" class="${n === i ? 'cur ' : ''}${A[x.question_id]?.f ? 'flag' : answered(x) ? 'done' : ''}" aria-label="Soal ${n + 1}">${n + 1}</button>`).join('')}</div>
@@ -219,14 +243,14 @@ VIEWS.res = async () => {
   $('#main').innerHTML = `<div class="card no-print"><label for="ex">Ujian</label><select id="ex">${ex.map((e) => `<option value="${e.id}">${esc(e.title)} — ${esc(e.classes?.name)}</option>`).join('')}</select></div><div id="rs"></div>`
   const load = async () => {
     const e = ex.find((x) => x.id === $('#ex').value)
-    const { data: p } = await sb.from('exam_participants').select('score,status,students(name,nis,classes(name))').eq('exam_id', e.id)
+    const { data: p } = await sb.from('exam_participants').select('score,status,tab_switches,students(name,nis,classes(name))').eq('exam_id', e.id)
     const rows = (p || []).filter((x) => x.score != null).sort((a, b) => (a.students?.name || '').localeCompare(b.students?.name || ''))
     const sc = rows.map((x) => +x.score), lulus = sc.filter((s) => s >= e.passing_grade).length
     $('#rs').innerHTML = `<div class="print-head"><img class="logo" src="${LOGO}" alt="Logo"><div><b>${SCHOOL}</b><br>Rekap Nilai: ${esc(e.title)} (${esc(e.subjects?.name)})</div></div>
     <div class="grid"><div class="card">Peserta<br><b>${rows.length}</b></div><div class="card">Rata-rata<br><b>${sc.length ? (sc.reduce((a, b) => a + b, 0) / sc.length).toFixed(1) : '-'}</b></div><div class="card">Tertinggi / Terendah<br><b>${sc.length ? Math.max(...sc) + ' / ' + Math.min(...sc) : '-'}</b></div><div class="card">Lulus / Belum<br><b>${lulus} / ${rows.length - lulus}</b></div></div>
-    <div class="card tw">${rows.length ? `<table><tr><th>No</th><th>Nama</th><th>NIS</th><th>Kelas</th><th>Nilai</th><th>Status</th></tr>${rows.map((x, n) => `<tr><td>${n + 1}</td><td>${esc(x.students?.name)}</td><td>${esc(x.students?.nis)}</td><td>${esc(x.students?.classes?.name)}</td><td>${x.score}</td><td>${+x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus'}${x.status === 'perlu_diperiksa' ? ' (essay belum dinilai)' : ''}</td></tr>`).join('')}</table>` : empty('Belum ada hasil', 'Belum ada siswa yang mengumpulkan ujian ini.')}</div>
+    <div class="card tw">${rows.length ? `<table><tr><th>No</th><th>Nama</th><th>NIS</th><th>Kelas</th><th>Nilai</th><th>Status</th><th>Pindah tab</th></tr>${rows.map((x, n) => `<tr><td>${n + 1}</td><td>${esc(x.students?.name)}</td><td>${esc(x.students?.nis)}</td><td>${esc(x.students?.classes?.name)}</td><td>${x.score}</td><td>${+x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus'}${x.status === 'perlu_diperiksa' ? ' (essay belum dinilai)' : ''}</td><td>${x.tab_switches ?? 0}${(x.tab_switches ?? 0) >= 3 ? ' (dikumpulkan otomatis)' : ''}</td></tr>`).join('')}</table>` : empty('Belum ada hasil', 'Belum ada siswa yang mengumpulkan ujian ini.')}</div>
     <div class="no-print"><button id="cx">Export CSV</button> <button class="pri" id="pr">Cetak</button></div>`
-    $('#cx')?.addEventListener('click', () => csv([['No', 'Nama', 'NIS', 'Kelas', 'Nilai', 'Status']].concat(rows.map((x, n) => [n + 1, x.students?.name, x.students?.nis, x.students?.classes?.name, x.score, +x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus'])), 'rekap-nilai.csv'))
+    $('#cx')?.addEventListener('click', () => csv([['No', 'Nama', 'NIS', 'Kelas', 'Nilai', 'Status', 'Pindah tab']].concat(rows.map((x, n) => [n + 1, x.students?.name, x.students?.nis, x.students?.classes?.name, x.score, +x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus', x.tab_switches ?? 0])), 'rekap-nilai.csv'))
     $('#pr')?.addEventListener('click', () => print())
   }
   $('#ex').onchange = load; load()
