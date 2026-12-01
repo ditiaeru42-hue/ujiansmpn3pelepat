@@ -172,7 +172,7 @@ async function runExam(exam) {
   const answered = (q) => { const a = A[q.question_id]; return a && a.v && String(a.v).trim() !== '' }
 
   function draw() {
-    const q = qs[i], a = A[q.question_id] || { v: '', f: false }, opts = ['A', 'B', 'C', 'D'].filter((l) => q['option_' + l.toLowerCase()])
+    const q = qs[i], a = A[q.question_id] || { v: '', f: false }, opts = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].filter((l) => q['option_' + l.toLowerCase()])
     let inp = ''
     if (q.type === 'pg') inp = opts.map((l) => `<label class="opt"><input type="radio" name="o" value="${l}" ${a.v === l ? 'checked' : ''}><span><b>${l}.</b> ${esc(q['option_' + l.toLowerCase()])}</span></label>`).join('')
     else if (q.type === 'pg_kompleks') inp = opts.map((l) => `<label class="opt"><input type="checkbox" value="${l}" ${a.v.split(',').includes(l) ? 'checked' : ''}><span><b>${l}.</b> ${esc(q['option_' + l.toLowerCase()])}</span></label>`).join('')
@@ -240,11 +240,11 @@ VIEWS.bank = async () => {
   const { data: qs } = await sb.from('questions').select('id,type,question,points,subjects(name),classes(name)').order('created_at', { ascending: false }).limit(100)
   $('#main').innerHTML = `<div class="card"><h2>Tambah Soal</h2><form id="qf"><div class="grid"><div>${sel('qs', subj, 'Mata pelajaran')}</div><div>${sel('qc', cls, 'Kelas')}</div>
   <div><label for="qt">Tipe</label><select id="qt"><option value="pg">Pilihan Ganda</option><option value="pg_kompleks">PG Kompleks</option><option value="benar_salah">Benar/Salah</option><option value="isian">Isian Singkat</option><option value="essay">Essay</option></select></div><div><label for="qp">Bobot</label><input id="qp" type="number" min="0" step="0.5" value="1"></div></div>
-  <label for="qq">Pertanyaan</label><textarea id="qq" rows="3" required></textarea><div class="grid"><div><label for="oa">Opsi A</label><input id="oa"></div><div><label for="ob">Opsi B</label><input id="ob"></div><div><label for="oc">Opsi C</label><input id="oc"></div><div><label for="od">Opsi D</label><input id="od"></div></div>
+  <label for="qq">Pertanyaan</label><textarea id="qq" rows="3" required></textarea><div class="grid"><div><label for="oa">Opsi A</label><input id="oa"></div><div><label for="ob">Opsi B</label><input id="ob"></div><div><label for="oc">Opsi C</label><input id="oc"></div><div><label for="od">Opsi D</label><input id="od"></div><div><label for="oe">Opsi E</label><input id="oe"></div><div><label for="of">Opsi F</label><input id="of"></div></div>
   <label for="qk">Jawaban benar <small>(PG: A · Kompleks: A,C · Benar/Salah: B atau S · Isian: teks, alternatif dipisah |)</small></label><input id="qk"><button class="pri" style="margin-top:12px">Simpan soal</button></form></div>
   <div class="card tw"><h2>Daftar Soal</h2>${qs?.length ? `<table><tr><th>Mapel</th><th>Kelas</th><th>Tipe</th><th>Pertanyaan</th><th>Bobot</th><th></th></tr>${qs.map((q) => `<tr><td>${esc(q.subjects?.name)}</td><td>${esc(q.classes?.name)}</td><td>${q.type}</td><td>${esc(q.question.slice(0, 80))}</td><td>${q.points}</td><td><button class="danger" data-d="${q.id}">Hapus</button></td></tr>`).join('')}</table>` : empty('Belum ada soal', 'Tambahkan soal pertama lewat form di atas.')}</div>`
   $('#qf').onsubmit = async (e) => { e.preventDefault()
-    const { data, error } = await sb.from('questions').insert({ subject_id: $('#qs').value, class_id: $('#qc').value, created_by: U.id, type: $('#qt').value, question: $('#qq').value, option_a: $('#oa').value || null, option_b: $('#ob').value || null, option_c: $('#oc').value || null, option_d: $('#od').value || null, points: +$('#qp').value }).select('id').single()
+    const { data, error } = await sb.from('questions').insert({ subject_id: $('#qs').value, class_id: $('#qc').value, created_by: U.id, type: $('#qt').value, question: $('#qq').value, option_a: $('#oa').value || null, option_b: $('#ob').value || null, option_c: $('#oc').value || null, option_d: $('#od').value || null, option_e: $('#oe').value || null, option_f: $('#of').value || null, points: +$('#qp').value }).select('id').single()
     if (error) return toast('Soal gagal disimpan. Pastikan mapel termasuk mapel Anda.')
     const k = await sb.from('question_keys').insert({ question_id: data.id, correct_answer: $('#qk').value.trim() })
     if (k.error) return toast('Kunci jawaban gagal disimpan.')
