@@ -38,6 +38,19 @@ footer{text-align:center;color:var(--m);font-size:13px;padding:24px 12px}
 .auth-brand{background:linear-gradient(160deg,var(--navy) 0%,var(--navy2) 100%);color:#fff;padding:36px 28px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
 .auth-brand img{height:110px;width:auto;object-fit:contain;filter:drop-shadow(0 6px 14px rgba(0,0,0,.35));margin-bottom:14px}
 .auth-brand h1{font-size:26px;color:#fff}.auth-brand p{margin:0;opacity:.85}
+ .auth-brand p b{font-size:17px}
+.auth-brand{position:relative;overflow:hidden}
+.auth-brand:before,.auth-brand:after{content:"";position:absolute;border-radius:50%;pointer-events:none}
+.auth-brand:before{width:340px;height:340px;right:-120px;top:-110px;background:radial-gradient(circle,rgba(233,162,59,.32),transparent 70%)}
+.auth-brand:after{width:300px;height:300px;left:-110px;bottom:-100px;background:radial-gradient(circle,rgba(28,98,145,.7),transparent 70%)}
+.auth-brand>*{position:relative;z-index:1}
+.moti{margin-top:26px;width:100%;max-width:440px;text-align:left;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);border-radius:20px;padding:24px 24px 18px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 14px 40px rgba(0,0,0,.25);position:relative}
+.moti:before{content:"“";position:absolute;top:-4px;left:16px;font-size:84px;line-height:1;color:var(--gold);font-family:Georgia,serif;opacity:.9}
+.moti-tag{display:inline-block;background:var(--gold);color:#1a1a1a;font-weight:800;font-size:12px;letter-spacing:.05em;text-transform:uppercase;padding:4px 12px;border-radius:99px;margin-left:44px}
+.moti blockquote{margin:14px 0 16px;font-size:19px;font-weight:600;line-height:1.5;min-height:86px;transition:opacity .28s,transform .28s}
+.moti blockquote.out{opacity:0;transform:translateY(8px)}
+.dots{display:flex;gap:8px}.dots button{min-height:0;width:10px;height:10px;padding:0;border-radius:99px;border:0;background:rgba(255,255,255,.35);transition:.2s}
+.dots button:hover:not(:disabled){background:rgba(255,255,255,.7)}.dots button.on{width:28px;background:var(--gold)}
 .auth-brand ul{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:8px;font-size:14px;opacity:.9;text-align:left}
 .auth-brand li:before{content:"✓";color:var(--gold);font-weight:800;margin-right:8px}
 .auth-form{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:28px 18px}
@@ -128,13 +141,21 @@ let U = null // {id, username, role, name, studentId, classId, teacherId}
 
 /* ---------- LOGIN ---------- */
 function loginView(msg = '') {
-  $('#app').innerHTML = `<div class="auth"><section class="auth-brand"><img src="${LOGO}" alt="Logo ${SCHOOL}"><h1>${APP}</h1><p>${SCHOOL}</p>
-  <ul><li>Jawaban tersimpan otomatis</li><li>Waktu ujian dihitung oleh server</li><li>Hasil ujian tercatat dengan aman</li></ul></section>
+  $('#app').innerHTML = `<div class="auth"><section class="auth-brand"><img src="${LOGO}" alt="Logo ${SCHOOL}"><h1>Selamat Datang</h1><p>${APP}<br><b>${SCHOOL}</b></p>
+  <div class="moti"><span class="moti-tag">✦ Semangat untuk Siswa</span><blockquote id="mq" aria-live="polite"></blockquote><div class="dots" id="md" aria-label="Pilih kutipan"></div></div></section>
   <section class="auth-form"><form class="login-card" id="lf"><h2>Masuk</h2><p class="sub">Gunakan nama lengkap dan password dari sekolah.</p>
   <label for="u">Nama lengkap</label><input id="u" autocomplete="username" placeholder="mis. Budi Santoso" required>
   <label for="p">Password</label><div style="display:flex;gap:8px"><input id="p" type="password" autocomplete="current-password" required><button type="button" id="sh" aria-label="Tampilkan password">Lihat</button></div>
   <button class="pri" style="width:100%;margin-top:18px;min-height:48px" id="lb">Login</button><div class="err" id="le" role="alert">${esc(msg)}</div>
   <p style="color:var(--m);font-size:13px">Lupa password? Hubungi admin atau wali kelas.</p></form><footer>© ${SCHOOL} — ${APP}</footer></section></div>`
+  const QUOTES = ['Kejujuran adalah nilai terbaik yang bisa kamu bawa pulang dari setiap ujian.', 'Tenang dan percaya diri: kamu sudah belajar, sekarang saatnya menunjukkan hasilnya.', 'Setiap soal adalah kesempatan untuk tumbuh, bukan sekadar untuk dinilai.', 'Hasil yang baik lahir dari usaha yang jujur dan doa yang tulus.', 'Jangan takut salah. Dari kesalahan kita belajar, dari belajar kita menjadi hebat.', 'Mimpi besarmu dimulai dari langkah kecil hari ini. Kerjakan yang terbaik!']
+  let qi = Math.floor(Math.random() * QUOTES.length); clearInterval(window._mt)
+  const showQ = (n) => { const q = $('#mq'); if (!q) { clearInterval(window._mt); return } qi = n; q.classList.add('out')
+    setTimeout(() => { if (!$('#mq')) return; q.textContent = QUOTES[qi]; q.classList.remove('out'); document.querySelectorAll('#md button').forEach((d, k) => d.classList.toggle('on', k === qi)) }, 280) }
+  $('#md').innerHTML = QUOTES.map((_, k) => `<button type="button" aria-label="Kutipan ${k + 1}"></button>`).join('')
+  document.querySelectorAll('#md button').forEach((d, k) => (d.onclick = () => { showQ(k); clearInterval(window._mt); window._mt = setInterval(() => showQ((qi + 1) % QUOTES.length), 7000) }))
+  $('#mq').textContent = QUOTES[qi]; document.querySelectorAll('#md button')[qi].classList.add('on')
+  window._mt = setInterval(() => showQ((qi + 1) % QUOTES.length), 7000)
   $('#sh').onclick = () => { const p = $('#p'); p.type = p.type === 'password' ? 'text' : 'password' }
   $('#lf').onsubmit = async (e) => {
     e.preventDefault(); const b = $('#lb'); b.disabled = true; b.textContent = 'Memproses...'
