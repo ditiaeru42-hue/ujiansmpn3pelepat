@@ -90,7 +90,7 @@ function loginView(msg = '') {
   $('#lf').onsubmit = async (e) => {
     e.preventDefault(); const b = $('#lb'); b.disabled = true; b.textContent = 'Memproses...'
     const { error } = await sb.auth.signInWithPassword({ email: `${uname($('#u').value)}@ujian.smpn3pelepat.sch`, password: $('#p').value })
-    if (error) { b.disabled = false; b.textContent = 'Login'; $('#le').textContent = 'Username atau password salah.'; return }
+    if (error) { b.disabled = false; b.textContent = 'Login'; $('#le').textContent = error.status === 429 ? 'Terlalu banyak yang login bersamaan. Tunggu 1 menit lalu coba lagi.' : !error.status || error.status >= 500 ? 'Gangguan koneksi. Periksa internet Anda lalu coba lagi.' : 'Nama atau password salah.'; return }
     boot()
   }
 }
