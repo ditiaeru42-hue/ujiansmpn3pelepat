@@ -317,15 +317,23 @@ VIEWS.res = async () => {
   $('#main').innerHTML = `<div class="card no-print"><label for="ex">Ujian</label><select id="ex">${ex.map((e) => `<option value="${e.id}">${esc(e.title)} — ${esc(e.classes?.name)}</option>`).join('')}</select></div><div id="rs"></div>`
   const load = async () => {
     const e = ex.find((x) => x.id === $('#ex').value)
-    const { data: p } = await sb.from('exam_participants').select('score,status,tab_switches,students(name,nis,classes(name))').eq('exam_id', e.id)
+    const { data: p } = await sb.from('exam_participants').select('student_id,score,status,tab_switches,students(name,nis,classes(name))').eq('exam_id', e.id)
     const rows = (p || []).filter((x) => x.score != null).sort((a, b) => (a.students?.name || '').localeCompare(b.students?.name || ''))
     const sc = rows.map((x) => +x.score), lulus = sc.filter((s) => s >= e.passing_grade).length
     $('#rs').innerHTML = `<div class="print-head"><img class="logo" src="${LOGO}" alt="Logo"><div><b>${SCHOOL}</b><br>Rekap Nilai: ${esc(e.title)} (${esc(e.subjects?.name)})</div></div>
     <div class="grid"><div class="card">Peserta<br><b>${rows.length}</b></div><div class="card">Rata-rata<br><b>${sc.length ? (sc.reduce((a, b) => a + b, 0) / sc.length).toFixed(1) : '-'}</b></div><div class="card">Tertinggi / Terendah<br><b>${sc.length ? Math.max(...sc) + ' / ' + Math.min(...sc) : '-'}</b></div><div class="card">Lulus / Belum<br><b>${lulus} / ${rows.length - lulus}</b></div></div>
-    <div class="card tw">${rows.length ? `<table><tr><th>No</th><th>Nama</th><th>NIS</th><th>Kelas</th><th>Nilai</th><th>Status</th><th>Pindah tab</th></tr>${rows.map((x, n) => `<tr><td>${n + 1}</td><td>${esc(x.students?.name)}</td><td>${esc(x.students?.nis)}</td><td>${esc(x.students?.classes?.name)}</td><td>${x.score}</td><td>${+x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus'}${x.status === 'perlu_diperiksa' ? ' (essay belum dinilai)' : ''}</td><td>${x.tab_switches ?? 0}${(x.tab_switches ?? 0) >= 3 ? ' (dikumpulkan otomatis)' : ''}</td></tr>`).join('')}</table>` : empty('Belum ada hasil', 'Belum ada siswa yang mengumpulkan ujian ini.')}</div>
+    <div class="card tw">${rows.length ? `<table><tr><th>No</th><th>Nama</th><th>NIS</th><th>Kelas</th><th>Nilai</th><th>Status</th><th>Pindah tab</th><th class="no-print">Aksi</th></tr>${rows.map((x, n) => `<tr><td>${n + 1}</td><td>${esc(x.students?.name)}</td><td>${esc(x.students?.nis)}</td><td>${esc(x.students?.classes?.name)}</td><td>${x.score}</td><td>${+x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus'}${x.status === 'perlu_diperiksa' ? ' (essay belum dinilai)' : ''}</td><td>${x.tab_switches ?? 0}${(x.tab_switches ?? 0) >= 3 ? ' (dikumpulkan otomatis)' : ''}</td><td class="no-print"><button data-rs="${x.student_id}" data-nm="${esc(x.students?.name)}">Izinkan ulang</button></td></tr>`).join('')}</table>` : empty('Belum ada hasil', 'Belum ada siswa yang mengumpulkan ujian ini.')}</div>
     <div class="no-print"><button id="cx">Export CSV</button> <button class="pri" id="pr">Cetak</button></div>`
     $('#cx')?.addEventListener('click', () => csv([['No', 'Nama', 'NIS', 'Kelas', 'Nilai', 'Status', 'Pindah tab']].concat(rows.map((x, n) => [n + 1, x.students?.name, x.students?.nis, x.students?.classes?.name, x.score, +x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus', x.tab_switches ?? 0])), 'rekap-nilai.csv'))
     $('#pr')?.addEventListener('click', () => print())
+    document.querySelectorAll('[data-rs]').forEach((b) => (b.onclick = async () => {
+      const nm = b.dataset.nm
+      if (!confirm(`Izinkan ${nm} mengerjakan ujian ini lagi?`)) return
+      const keep = !confirm(`Hapus jawaban lama ${nm}?\n\nOK = mulai dari awal (jawaban lama dihapus)\nBatal = jawaban lama dipertahankan`)
+      const { data, error } = await sb.rpc('reset_exam_participant', { p_exam_id: e.id, p_student_id: b.dataset.rs, p_keep_answers: keep })
+      if (error) return toast('Gagal mereset. Pastikan Anda berwenang atas ujian ini dan SQL 012 sudah dijalankan.')
+      toast(`${nm} dapat mengerjakan lagi. Ujian dibuka sampai ${fmt(data)}.`); load()
+    }))
   }
   $('#ex').onchange = load; load()
 }
