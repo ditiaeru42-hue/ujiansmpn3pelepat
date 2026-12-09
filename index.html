@@ -245,31 +245,48 @@ async function runExam(exam) {
   const save = (qid, a) => { A[qid] = a; pend[qid] = a; localStorage.setItem(QK, JSON.stringify(pend)); stat('Menyimpan...'); flush() }
   addEventListener('online', flush)
   const MAXV = 3
-  let viol = pinfo?.tab_switches || 0, forced = false, pendingWarn = false, unsent = 0
+  let viol = pinfo?.tab_switches || 0, forced = false, pendingWarn = false, lastKind = 'tab_switch', unsent = [], ignoreUntil = 0
   async function sendViol() {
-    while (unsent > 0 && !over) {
-      const { data, error } = await sb.rpc('report_suspicious', { p_exam_id: exam.id, p_kind: 'tab_switch', p_token: token })
+    while (unsent.length && !over) {
+      const kind = unsent[0]
+      const { data, error } = await sb.rpc('report_suspicious', { p_exam_id: exam.id, p_kind: kind, p_token: token })
       if (error) return // gagal (mis. offline): dicoba lagi nanti
-      unsent--; const d = data && data[0]
+      unsent.shift(); const d = data && data[0]
       if (d) { viol = d.violations; forced = d.submitted }
-      pendingWarn = true
+      lastKind = kind; pendingWarn = true
     }
   }
   const notify = () => {
     if (over || document.hidden || !pendingWarn) return
     pendingWarn = false
     if (forced) { toast(`Pelanggaran ke-${MAXV}: ujian dikumpulkan otomatis.`); finish(); return }
-    alert(`PERINGATAN\n\nAnda meninggalkan halaman ujian.\nPelanggaran ke-${viol} dari ${MAXV}.\nPada pelanggaran ke-${MAXV} ujian dikumpulkan otomatis.`)
+    const apa = lastKind === 'split_screen' ? 'layar terbagi, jendela lain, atau halaman ujian tidak aktif' : 'perpindahan tab atau aplikasi'
+    ignoreUntil = Date.now() + 2500
+    alert(`PERINGATAN\n\nTerdeteksi ${apa}.\nPelanggaran ke-${viol} dari ${MAXV}.\nPada pelanggaran ke-${MAXV} ujian dikumpulkan otomatis.`)
+    ignoreUntil = Date.now() + 2500
     draw()
   }
   const vis = async () => {
     if (over) return
-    if (document.hidden) { await flush(); unsent++; await sendViol() }
-    else if (unsent > 0) await sendViol()
+    if (document.hidden) { await flush(); unsent.push('tab_switch'); await sendViol() }
+    else if (unsent.length) await sendViol()
     notify()
   }
   document.addEventListener('visibilitychange', vis)
   addEventListener('online', sendViol)
+  // Deteksi layar terbagi / jendela mengambang: halaman kehilangan fokus atau ukuran jendela mengecil drastis
+  let baseW = innerWidth, baseH = innerHeight, awayAt = 0, repAt = 0
+  const typing = () => document.activeElement && document.activeElement.id === 'tx'
+  const rebase = () => { setTimeout(() => { baseW = innerWidth; baseH = innerHeight; awayAt = 0; repAt = 0 }, 700); ignoreUntil = Date.now() + 2000 }
+  addEventListener('orientationchange', rebase); screen.orientation && screen.orientation.addEventListener('change', rebase)
+  const watch = setInterval(() => {
+    if (over || document.hidden || Date.now() < ignoreUntil) { awayAt = 0; return }
+    baseW = Math.max(baseW, innerWidth); baseH = Math.max(baseH, innerHeight)
+    const away = !document.hasFocus() || innerWidth < baseW * 0.75 || (!typing() && innerHeight < baseH * 0.75)
+    if (!away) { awayAt = 0; repAt = 0; return }
+    if (!awayAt) awayAt = Date.now()
+    if (Date.now() - awayAt > 1500 && (!repAt || Date.now() - repAt > 20000)) { repAt = Date.now(); unsent.push('split_screen'); sendViol().then(notify) }
+  }, 500)
   const answered = (q) => { const a = A[q.question_id]; return a && a.v && String(a.v).trim() !== '' }
 
   function draw() {
@@ -293,7 +310,7 @@ async function runExam(exam) {
     $('#pv').onclick = () => { i--; draw() }; $('#nx').onclick = () => { i++; draw() }
     $('#fl').onclick = () => { save(q.question_id, { v: A[q.question_id]?.v || '', f: !a.f }); draw() }
     document.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { i = +b.dataset.n; draw() }))
-    $('#fin').onclick = () => { const n = qs.filter(answered).length, k = qs.length - n; if (confirm(`Apakah Anda yakin ingin mengakhiri ujian?\n\nJumlah soal: ${qs.length}\nSudah dijawab: ${n}\nBelum dijawab: ${k}${k ? '\n\nMasih ada soal yang belum dijawab.' : ''}`)) finish() }
+    $('#fin').onclick = () => { ignoreUntil = Date.now() + 5000; const n = qs.filter(answered).length, k = qs.length - n; if (confirm(`Apakah Anda yakin ingin mengakhiri ujian?\n\nJumlah soal: ${qs.length}\nSudah dijawab: ${n}\nBelum dijawab: ${k}${k ? '\n\nMasih ada soal yang belum dijawab.' : ''}`)) finish() }
     tick()
   }
   function tick() { const left = Math.floor((dl - (Date.now() + off)) / 1000), el = $('#tm'); if (!el) return
@@ -301,7 +318,7 @@ async function runExam(exam) {
     for (const m of [10, 5, 1]) if (left <= m * 60 && !warned[m]) { warned[m] = 1; if (left > 0) toast(`Peringatan: sisa waktu ${m} menit.`) } }
   const timer = setInterval(() => { if (over) return; tick(); if ((dl - (Date.now() + off)) <= 0) { toast('Waktu habis. Jawaban dikumpulkan otomatis.'); finish() } }, 1000)
   async function finish() {
-    if (over) return; over = true; clearInterval(timer); document.removeEventListener('visibilitychange', vis)
+    if (over) return; over = true; clearInterval(timer); clearInterval(watch); document.removeEventListener('visibilitychange', vis)
     $('#app').innerHTML = '<main><div class="card"><p>Mengirim jawaban...</p></div></main>'
     await flush()
     const { error } = await sb.rpc('submit_exam', { p_exam_id: exam.id, p_token: token })
@@ -325,9 +342,9 @@ VIEWS.res = async () => {
     const sc = rows.map((x) => +x.score), lulus = sc.filter((s) => s >= e.passing_grade).length
     $('#rs').innerHTML = `<div class="print-head"><img class="logo" src="${LOGO}" alt="Logo"><div><b>${SCHOOL}</b><br>Rekap Nilai: ${esc(e.title)} (${esc(e.subjects?.name)})</div></div>
     <div class="grid"><div class="card">Peserta<br><b>${rows.length}</b></div><div class="card">Rata-rata<br><b>${sc.length ? (sc.reduce((a, b) => a + b, 0) / sc.length).toFixed(1) : '-'}</b></div><div class="card">Tertinggi / Terendah<br><b>${sc.length ? Math.max(...sc) + ' / ' + Math.min(...sc) : '-'}</b></div><div class="card">Lulus / Belum<br><b>${lulus} / ${rows.length - lulus}</b></div></div>
-    <div class="card tw">${rows.length ? `<table><tr><th>No</th><th>Nama</th><th>NIS</th><th>Kelas</th><th>Nilai</th><th>Status</th><th>Pindah tab</th><th class="no-print">Aksi</th></tr>${rows.map((x, n) => `<tr><td>${n + 1}</td><td>${esc(x.students?.name)}</td><td>${esc(x.students?.nis)}</td><td>${esc(x.students?.classes?.name)}</td><td>${x.score}</td><td>${+x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus'}${x.status === 'perlu_diperiksa' ? ' (essay belum dinilai)' : ''}</td><td>${x.tab_switches ?? 0}${(x.tab_switches ?? 0) >= 3 ? ' (dikumpulkan otomatis)' : ''}</td><td class="no-print"><button data-rs="${x.student_id}" data-nm="${esc(x.students?.name)}">Izinkan ulang</button></td></tr>`).join('')}</table>` : empty('Belum ada hasil', 'Belum ada siswa yang mengumpulkan ujian ini.')}</div>
+    <div class="card tw">${rows.length ? `<table><tr><th>No</th><th>Nama</th><th>NIS</th><th>Kelas</th><th>Nilai</th><th>Status</th><th>Pelanggaran</th><th class="no-print">Aksi</th></tr>${rows.map((x, n) => `<tr><td>${n + 1}</td><td>${esc(x.students?.name)}</td><td>${esc(x.students?.nis)}</td><td>${esc(x.students?.classes?.name)}</td><td>${x.score}</td><td>${+x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus'}${x.status === 'perlu_diperiksa' ? ' (essay belum dinilai)' : ''}</td><td>${x.tab_switches ?? 0}${(x.tab_switches ?? 0) >= 3 ? ' (dikumpulkan otomatis)' : ''}</td><td class="no-print"><button data-rs="${x.student_id}" data-nm="${esc(x.students?.name)}">Izinkan ulang</button></td></tr>`).join('')}</table>` : empty('Belum ada hasil', 'Belum ada siswa yang mengumpulkan ujian ini.')}</div>
     <div class="no-print"><button id="cx">Export CSV</button> <button class="pri" id="pr">Cetak</button></div>`
-    $('#cx')?.addEventListener('click', () => csv([['No', 'Nama', 'NIS', 'Kelas', 'Nilai', 'Status', 'Pindah tab']].concat(rows.map((x, n) => [n + 1, x.students?.name, x.students?.nis, x.students?.classes?.name, x.score, +x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus', x.tab_switches ?? 0])), 'rekap-nilai.csv'))
+    $('#cx')?.addEventListener('click', () => csv([['No', 'Nama', 'NIS', 'Kelas', 'Nilai', 'Status', 'Pelanggaran']].concat(rows.map((x, n) => [n + 1, x.students?.name, x.students?.nis, x.students?.classes?.name, x.score, +x.score >= e.passing_grade ? 'Lulus' : 'Belum lulus', x.tab_switches ?? 0])), 'rekap-nilai.csv'))
     $('#pr')?.addEventListener('click', () => print())
     document.querySelectorAll('[data-rs]').forEach((b) => (b.onclick = async () => {
       const nm = b.dataset.nm
